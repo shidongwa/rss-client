@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RSS Feed 客户端</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#165DFF',
+                        secondary: '#36CFC9',
+                        neutral: '#F5F7FA',
+                        dark: '#1D2129',
+                        light: '#FFFFFF',
+                        success: '#52C41A',
+                        warning: '#FAAD14',
+                        danger: '#FF4D4F'
+                    },
+                    fontFamily: {
+                        inter: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .scrollbar-hide {
+                scrollbar-width: none;
+                -ms-overflow-style: none;
+            }
+            .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+            }
+            .text-balance {
+                text-wrap: balance;
+            }
+        }
+    </style>
+</head>
+<body class="font-inter bg-neutral text-dark h-screen flex flex-col overflow-hidden">
+    <!-- 顶部导航栏 -->
+    <header class="bg-primary text-white shadow-md z-10">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center space-x-2">
+                <i class="fa fa-rss-square text-2xl"></i>
+                <h1 class="text-xl font-bold">RSS Feed 客户端</h1>
+            </div>
+            <div class="flex items-center space-x-4">
+                <button id="refreshAllBtn" class="hover:bg-primary/80 transition-colors px-3 py-1 rounded flex items-center">
+                    <i class="fa fa-refresh mr-1"></i>
+                    <span class="hidden sm:inline">全部刷新</span>
+                </button>
+                <button id="addSourceBtn" class="bg-white text-primary hover:bg-opacity-90 transition-colors px-3 py-1 rounded flex items-center">
+                    <i class="fa fa-plus mr-1"></i>
+                    <span class="hidden sm:inline">添加源</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="flex flex-1 overflow-hidden">
+        <!-- 侧边栏 - RSS源列表 -->
+        <aside class="w-64 bg-white shadow-md flex-shrink-0 overflow-hidden flex flex-col border-r border-gray-200">
+            <div class="p-3 border-b border-gray-200">
+                <h2 class="font-semibold text-gray-700">订阅源</h2>
+            </div>
+            <div id="sourcesList" class="flex-1 overflow-y-auto scrollbar-hide p-2">
+                <div class="text-gray-500 text-center py-8">
+                    <i class="fa fa-inbox text-4xl mb-2 opacity-30"></i>
+                    <p>暂无订阅源</p>
+                    <p class="text-sm mt-1">点击"添加源"按钮开始</p>
+                </div>
+            </div>
+            <div class="p-3 border-t border-gray-200 text-xs text-gray-500 flex justify-between">
+                <span>上次更新: 从未</span>
+                <span id="sourceCount">0 个源</span>
+            </div>
+        </aside>
+
+        <!-- 主内容 - RSS文章列表 -->
+        <section class="flex-1 overflow-y-auto bg-gray-50 p-4 md:p-6">
+            <div id="feedContainer" class="max-w-4xl mx-auto">
+                <!-- 初始状态提示 -->
+                <div id="emptyState" class="text-center py-16">
+                    <i class="fa fa-newspaper-o text-5xl text-gray-300 mb-4"></i>
+                    <h2 class="text-xl font-medium text-gray-500">请选择一个RSS源</h2>
+                    <p class="text-gray-400 mt-2">从左侧列表中选择一个订阅源查看内容</p>
+                </div>
+
+                <!-- RSS内容 -->
+                <div id="feedContent" class="hidden">
+                    <div class="flex justify-between items-center mb-6">
+                        <div>
+                            <h2 id="currentFeedTitle" class="text-2xl font-bold text-gray-800"></h2>
+                            <p id="currentFeedInfo" class="text-sm text-gray-500 mt-1"></p>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button id="refreshFeedBtn" class="text-primary hover:text-primary/80 p-2 rounded hover:bg-primary/10 transition-colors">
+                                <i class="fa fa-refresh"></i>
+                            </button>
+                            <button id="editFeedBtn" class="text-gray-600 hover:text-gray-800 p-2 rounded hover:bg-gray-100 transition-colors">
+                                <i class="fa fa-pencil"></i>
+                            </button>
+                            <button id="deleteFeedBtn" class="text-danger hover:text-danger/80 p-2 rounded hover:bg-danger/10 transition-colors">
+                                <i class="fa fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="articlesList" class="space-y-6">
+                        <!-- 文章将动态生成 -->
+                    </div>
+                </div>
+
+                <!-- 加载状态 -->
+                <div id="loadingState" class="hidden text-center py-16">
+                    <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                    <p class="mt-4 text-gray-500">正在加载内容...</p>
+                </div>
+
+                <!-- 错误状态 -->
+                <div id="errorState" class="hidden text-center py-16">
+                    <i class="fa fa-exclamation-triangle text-warning text-5xl mb-4"></i>
+                    <h3 class="text-lg font-medium text-gray-700">加载失败</h3>
+                    <p id="errorMessage" class="text-gray-500 mt-2">无法加载此RSS源的内容</p>
+                    <button id="retryBtn" class="mt-4 bg-primary text-white px-4 py-2 rounded hover:bg-primary/90 transition-colors">
+                        重试
+                    </button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 添加/编辑RSS源的模态框 -->
+    <div id="sourceModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-md mx-4 transform transition-all duration-300 scale-95 opacity-0" id="modalContent">
+            <div class="p-5 border-b border-gray-200 flex justify-between items-center">
+                <h3 id="modalTitle" class="text-lg font-semibold">添加RSS源</h3>
+                <button id="closeModalBtn" class="text-gray-500 hover:text-gray-700">
+                    <i class="fa fa-times"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4" id="sourceForm">
+                <input type="hidden" id="sourceId">
+                <div>
+                    <label for="sourceName" class="block text-sm font-medium text-gray-700 mb-1">名称</label>
+                    <input type="text" id="sourceName" required
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                </div>
+                <div>
+                    <label for="sourceUrl" class="block text-sm font-medium text-gray-700 mb-1">RSS地址</label>
+                    <input type="url" id="sourceUrl" required
+                        class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary">
+                    <p class="text-xs text-gray-500 mt-1">例如: https://example.com/feed</p>
+                </div>
+                <div class="pt-2">
+                    <button type="button" id="saveSourceBtn" class="w-full bg-primary text-white py-2 px-4 rounded-md hover:bg-primary/90 transition-colors">
+                        保存
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 确认删除模态框 -->
+    <div id="confirmModal" class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center hidden">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-md mx-4 transform transition-all duration-300 scale-95 opacity-0" id="confirmModalContent">
+            <div class="p-5 border-b border-gray-200">
+                <h3 class="text-lg font-semibold">确认删除</h3>
+            </div>
+            <div class="p-5">
+                <p id="confirmMessage" class="text-gray-700">你确定要删除这个RSS源吗？</p>
+            </div>
+            <div class="p-4 border-t border-gray-200 flex justify-end space-x-3">
+                <button id="cancelDeleteBtn" class="px-4 py-2 border border-gray-300 rounded-md hover:bg-gray-50 transition-colors">
+                    取消
+                </button>
+                <button id="confirmDeleteBtn" class="px-4 py-2 bg-danger text-white rounded-md hover:bg-danger/90 transition-colors">
+                    删除
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // API基础地址
+        const API_BASE_URL = 'http://localhost:3000/api';
+
+        // 数据服务 - 调用后端API
+        class APIService {
+            // 获取所有源
+            async getAllSources() {
+                const response = await fetch(`${API_BASE_URL}/sources`);
+                if (!response.ok) throw new Error('获取源列表失败');
+                return response.json();
+            }
+
+            // 获取单个源及其文章
+            async getSourceWithItems(id) {
+                const response = await fetch(`${API_BASE_URL}/sources/${id}`);
+                if (!response.ok) throw new Error('获取源内容失败');
+                return response.json();
+            }
+
+            // 添加新源
+            async addSource(source) {
+                const response = await fetch(`${API_BASE_URL}/sources`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(source)
+                });
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || '添加源失败');
+                }
+                return response.json();
+            }
+
+            // 更新源
+            async updateSource(id, data) {
+                const response = await fetch(`${API_BASE_URL}/sources/${id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                if (!response.ok) {
+                    const error = await response.json();
+                    throw new Error(error.error || '更新源失败');
+                }
+                return response.json();
+            }
+
+            // 删除源
+            async deleteSource(id) {
+                const response = await fetch(`${API_BASE_URL}/sources/${id}`, {
+                    method: 'DELETE'
+                });
+                if (!response.ok) throw new Error('删除源失败');
+                return response.json();
+            }
+
+            // 刷新单个源
+            async refreshSource(id) {
+                const response = await fetch(`${API_BASE_URL}/sources/${id}/refresh`, {
+                    method: 'POST'
+                });
+                if (!response.ok) throw new Error('刷新源失败');
+                return response.json();
+            }
+
+            // 刷新所有源
+            async refreshAllSources() {
+                const response = await fetch(`${API_BASE_URL}/sources/refresh-all`, {
+                    method: 'POST'
+                });
+                if (!response.ok) throw new Error('刷新所有源失败');
+                return response.json();
+            }
+        }
+
+        // 主应用控制器
+        class RSSClient {
+            constructor() {
+                this.api = new APIService();
+                this.currentSourceId = null;
+                
+                // 绑定DOM元素
+                this.bindElements();
+                
+                // 绑定事件监听
+                this.bindEvents();
+                
+                // 初始化页面
+                this.renderSourcesList();
+            }
+
+            // 绑定DOM元素
+            bindElements() {
+                // 主元素
+                this.sourcesList = document.getElementById('sourcesList');
+                this.feedContainer = document.getElementById('feedContainer');
+                this.emptyState = document.getElementById('emptyState');
+                this.feedContent = document.getElementById('feedContent');
+                this.loadingState = document.getElementById('loadingState');
+                this.errorState = document.getElementById('errorState');
+                this.articlesList = document.getElementById('articlesList');
+                this.sourceCount = document.getElementById('sourceCount');
+                
+                // 源信息元素
+                this.currentFeedTitle = document.getElementById('currentFeedTitle');
+                this.currentFeedInfo = document.getElementById('currentFeedInfo');
+                
+                // 按钮
+                this.addSourceBtn = document.getElementById('addSourceBtn');
+                this.refreshAllBtn = document.getElementById('refreshAllBtn');
+                this.refreshFeedBtn = document.getElementById('refreshFeedBtn');
+                this.editFeedBtn = document.getElementById('editFeedBtn');
+                this.deleteFeedBtn = document.getElementById('deleteFeedBtn');
+                this.retryBtn = document.getElementById('retryBtn');
+                this.saveSourceBtn = document.getElementById('saveSourceBtn');
+                
+                // 模态框元素
+                this.sourceModal = document.getElementById('sourceModal');
+                this.modalContent = document.getElementById('modalContent');
+                this.modalTitle = document.getElementById('modalTitle');
+                this.closeModalBtn = document.getElementById('closeModalBtn');
+                this.sourceForm = document.getElementById('sourceForm');
+                this.sourceId = document.getElementById('sourceId');
+                this.sourceName = document.getElementById('sourceName');
+                this.sourceUrl = document.getElementById('sourceUrl');
+                
+                // 确认删除模态框
+                this.confirmModal = document.getElementById('confirmModal');
+                this.confirmModalContent = document.getElementById('confirmModalContent');
+                this.confirmMessage = document.getElementById('confirmMessage');
+                this.cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
+                this.confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+            }
+
+            // 绑定事件监听
+            bindEvents() {
+                // 源管理按钮
+                this.addSourceBtn.addEventListener('click', () => this.openAddSourceModal());
+                this.refreshAllBtn.addEventListener('click', () => this.refreshAllSources());
+                
+                // 源内容按钮
+                this.refreshFeedBtn.addEventListener('click', () => this.refreshCurrentSource());
+                this.editFeedBtn.addEventListener('click', () => this.openEditSourceModal());
+                this.deleteFeedBtn.addEventListener('click', () => this.openConfirmDeleteModal());
+                this.retryBtn.addEventListener('click', () => this.refreshCurrentSource());
+                
+                // 模态框事件
+                this.closeModalBtn.addEventListener('click', () => this.closeModal());
+                this.saveSourceBtn.addEventListener('click', () => this.handleSourceFormSubmit());
+                
+                // 确认删除事件
+                this.cancelDeleteBtn.addEventListener('click', () => this.closeConfirmModal());
+                this.confirmDeleteBtn.addEventListener('click', () => this.handleDeleteSource());
+                
+                // 点击模态框外部关闭
+                this.sourceModal.addEventListener('click', (e) => {
+                    if (e.target === this.sourceModal) this.closeModal();
+                });
+                
+                this.confirmModal.addEventListener('click', (e) => {
+                    if (e.target === this.confirmModal) this.closeConfirmModal();
+                });
+            }
+
+            // 渲染源列表
+            async renderSourcesList() {
+                try {
+                    const sources = await this.api.getAllSources();
+                    this.sourceCount.textContent = `${sources.length} 个源`;
+                    
+                    if (sources.length === 0) {
+                        this.sourcesList.innerHTML = `
+                            <div class="text-gray-500 text-center py-8">
+                                <i class="fa fa-inbox text-4xl mb-2 opacity-30"></i>
+                                <p>暂无订阅源</p>
+                                <p class="text-sm mt-1">点击"添加源"按钮开始</p>
+                            </div>
+                        `;
+                        return;
+                    }
+                    
+                    this.sourcesList.innerHTML = sources.map(source => `
+                        <div class="source-item ${this.currentSourceId === source._id ? 'bg-primary/10 border-primary' : 'hover:bg-gray-100 border-transparent'} 
+                                border-l-4 rounded cursor-pointer mb-1 transition-all">
+                            <div class="p-3 flex justify-between items-start">
+                                <div>
+                                    <h3 class="font-medium text-gray-800 truncate">${source.name}</h3>
+                                    <p class="text-xs text-gray-500 mt-1 truncate">${source.url}</p>
+                                    ${source.lastUpdated ? 
+                                        `<p class="text-xs text-gray-400 mt-1">
+                                            最后更新: ${this.formatDate(source.lastUpdated)}
+                                        </p>` : ''}
+                                </div>
+                                <div class="flex space-x-1">
+                                    <button class="edit-source-btn text-gray-500 hover:text-gray-700 p-1" 
+                                            data-id="${source._id}">
+                                        <i class="fa fa-pencil"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+                    
+                    // 为源项添加点击事件
+                    document.querySelectorAll('.source-item').forEach(item => {
+                        item.addEventListener('click', (e) => {
+                            if (!e.target.closest('.edit-source-btn')) {
+                                const sourceId = item.querySelector('.edit-source-btn').dataset.id;
+                                this.selectSource(sourceId);
+                            }
+                        });
+                    });
+                    
+                    // 为编辑按钮添加事件
+                    document.querySelectorAll('.edit-source-btn').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            this.openEditSourceModal(btn.dataset.id);
+                        });
+                    });
+                } catch (error) {
+                    console.error('渲染源列表失败:', error);
+                    this.sourcesList.innerHTML = `
+                        <div class="text-danger text-center py-8">
+                            <i class="fa fa-exclamation-circle text-2xl mb-2"></i>
+                            <p>加载订阅源失败</p>
+                            <button onclick="window.location.reload()" class="text-primary text-sm mt-2">重试</button>
+                        </div>
+                    `;
+                }
+            }
+
+            // 选择源并显示内容
+            async selectSource(id) {
+                this.currentSourceId = id;
+                
+                // 更新UI状态
+                this.emptyState.classList.add('hidden');
+                this.feedContent.classList.add('hidden');
+                this.errorState.classList.add('hidden');
+                this.loadingState.classList.remove('hidden');
+                
+                // 更新源列表选中状态
+                this.renderSourcesList();
+                
+                try {
+                    const source = await this.api.getSourceWithItems(id);
+                    this.renderFeedContent(source);
+                    this.loadingState.classList.add('hidden');
+                    this.feedContent.classList.remove('hidden');
+                } catch (error) {
+                    console.error('获取源内容失败:', error);
+                    this.loadingState.classList.add('hidden');
+                    this.errorState.classList.remove('hidden');
+                }
+            }
+
+            // 渲染源内容
+            renderFeedContent(source) {
+                this.currentFeedTitle.textContent = source.name;
+                
+                const lastUpdated = source.lastUpdated 
+                    ? `最后更新: ${this.formatDate(source.lastUpdated)}`
+                    : '从未更新';
+                
+                this.currentFeedInfo.textContent = `${source.url} · ${lastUpdated}`;
+                
+                if (!source.items || source.items.length === 0) {
+                    this.articlesList.innerHTML = `
+                        <div class="bg-white p-6 rounded-lg shadow-sm text-center">
+                            <i class="fa fa-file-text-o text-3xl text-gray-300 mb-3"></i>
+                            <p class="text-gray-500">暂无文章内容</p>
+                        </div>
+                    `;
+                    return;
+                }
+                
+                this.articlesList.innerHTML = source.items.map((item, index) => `
+                    <article class="bg-white rounded-lg shadow-sm overflow-hidden transform transition-all hover:shadow-md">
+                        <div class="p-5">
+                            <div class="flex items-start">
+                                <div class="flex-shrink-0 mr-3 mt-1">
+                                    <span class="inline-flex items-center justify-center h-6 w-6 rounded-full bg-primary/10 text-primary text-xs font-medium">
+                                        ${index + 1}
+                                    </span>
+                                </div>
+                                <div class="flex-1 min-w-0">
+                                    <h3 class="text-lg font-semibold text-gray-800 hover:text-primary transition-colors">
+                                        <a href="${item.link}" target="_blank" rel="noopener noreferrer">${item.title}</a>
+                                    </h3>
+                                    <p class="mt-2 text-gray-600 line-clamp-2 text-balance">${this.stripHtml(item.description)}</p>
+                                    <div class="mt-3 flex items-center justify-between">
+                                        <span class="text-xs text-gray-500">${this.formatDate(item.pubDate)}</span>
+                                        <a href="${item.link}" target="_blank" rel="noopener noreferrer" 
+                                           class="text-primary text-sm hover:text-primary/80 flex items-center">
+                                            阅读全文 <i class="fa fa-external-link ml-1 text-xs"></i>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </article>
+                `).join('');
+            }
+
+            // 刷新当前选中的源
+            async refreshCurrentSource() {
+                if (!this.currentSourceId) return;
+                
+                this.feedContent.classList.add('hidden');
+                this.errorState.classList.add('hidden');
+                this.loadingState.classList.remove('hidden');
+                
+                try {
+                    const updatedSource = await this.api.refreshSource(this.currentSourceId);
+                    this.renderFeedContent(updatedSource);
+                    this.loadingState.classList.add('hidden');
+                    this.feedContent.classList.remove('hidden');
+                    this.renderSourcesList(); // 更新源列表中的最后更新时间
+                } catch (error) {
+                    console.error('刷新源失败:', error);
+                    this.loadingState.classList.add('hidden');
+                    this.errorState.classList.remove('hidden');
+                }
+            }
+
+            // 刷新所有源
+            async refreshAllSources() {
+                this.refreshAllBtn.disabled = true;
+                this.refreshAllBtn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i><span class="hidden sm:inline">更新中...</span>';
+                
+                try {
+                    await this.api.refreshAllSources();
+                    this.renderSourcesList();
+                    
+                    // 如果有选中的源，更新其内容
+                    if (this.currentSourceId) {
+                        const updatedSource = await this.api.getSourceWithItems(this.currentSourceId);
+                        this.renderFeedContent(updatedSource);
+                    }
+                } catch (error) {
+                    console.error('刷新所有源失败:', error);
+                    alert('刷新所有源失败: ' + error.message);
+                } finally {
+                    this.refreshAllBtn.disabled = false;
+                    this.refreshAllBtn.innerHTML = '<i class="fa fa-refresh mr-1"></i><span class="hidden sm:inline">全部刷新</span>';
+                }
+            }
+
+            // 打开添加源模态框
+            openAddSourceModal() {
+                this.modalTitle.textContent = '添加RSS源';
+                this.sourceId.value = '';
+                this.sourceName.value = '';
+                this.sourceUrl.value = '';
+                
+                this.sourceModal.classList.remove('hidden');
+                setTimeout(() => {
+                    this.modalContent.classList.remove('scale-95', 'opacity-0');
+                    this.modalContent.classList.add('scale-100', 'opacity-100');
+                }, 10);
+                
+                this.sourceName.focus();
+            }
+
+            // 打开编辑源模态框
+            async openEditSourceModal(id = this.currentSourceId) {
+                if (!id) return;
+                
+                try {
+                    const source = await this.api.getSourceWithItems(id);
+                    this.modalTitle.textContent = '编辑RSS源';
+                    this.sourceId.value = source._id;
+                    this.sourceName.value = source.name;
+                    this.sourceUrl.value = source.url;
+                    
+                    this.sourceModal.classList.remove('hidden');
+                    setTimeout(() => {
+                        this.modalContent.classList.remove('scale-95', 'opacity-0');
+                        this.modalContent.classList.add('scale-100', 'opacity-100');
+                    }, 10);
+                    
+                    this.sourceName.focus();
+                } catch (error) {
+                    console.error('获取源信息失败:', error);
+                    alert('无法编辑此源: ' + error.message);
+                }
+            }
+
+            // 关闭模态框
+            closeModal() {
+                this.modalContent.classList.remove('scale-100', 'opacity-100');
+                this.modalContent.classList.add('scale-95', 'opacity-0');
+                
+                setTimeout(() => {
+                    this.sourceModal.classList.add('hidden');
+                }, 300);
+            }
+
+            // 处理源表单提交
+            async handleSourceFormSubmit() {
+                const id = this.sourceId.value;
+                const name = this.sourceName.value.trim();
+                const url = this.sourceUrl.value.trim();
+                
+                // 简单验证
+                if (!name) {
+                    alert('请输入RSS源名称');
+                    this.sourceName.focus();
+                    return;
+                }
+                
+                if (!url) {
+                    alert('请输入RSS源地址');
+                    this.sourceUrl.focus();
+                    return;
+                }
+                
+                if (!this.isValidUrl(url)) {
+                    alert('请输入有效的URL地址');
+                    this.sourceUrl.focus();
+                    return;
+                }
+                
+                try {
+                    if (id) {
+                        // 更新现有源
+                        await this.api.updateSource(id, { name, url });
+                    } else {
+                        // 添加新源
+                        const newSource = await this.api.addSource({ name, url });
+                        // 自动选中新添加的源
+                        this.currentSourceId = newSource._id;
+                    }
+                    
+                    // 关闭模态框并更新UI
+                    this.closeModal();
+                    this.renderSourcesList();
+                    
+                    // 如果是新添加的源，加载其内容
+                    if (!id && this.currentSourceId) {
+                        const source = await this.api.getSourceWithItems(this.currentSourceId);
+                        this.renderFeedContent(source);
+                        this.loadingState.classList.add('hidden');
+                        this.feedContent.classList.remove('hidden');
+                    } else if (id === this.currentSourceId) {
+                        // 如果编辑的是当前选中的源，更新显示
+                        const updatedSource = await this.api.getSourceWithItems(id);
+                        this.renderFeedContent(updatedSource);
+                    }
+                } catch (error) {
+                    console.error('保存源失败:', error);
+                    alert('操作失败: ' + error.message);
+                }
+            }
+
+            // URL验证方法
+            isValidUrl(url) {
+                try {
+                    new URL(url);
+                    return true;
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            // 打开确认删除模态框
+            async openConfirmDeleteModal() {
+                if (!this.currentSourceId) return;
+                
+                try {
+                    const source = await this.api.getSourceWithItems(this.currentSourceId);
+                    this.confirmMessage.textContent = `你确定要删除 "${source.name}" 吗？此操作无法撤销。`;
+                    
+                    this.confirmModal.classList.remove('hidden');
+                    setTimeout(() => {
+                        this.confirmModalContent.classList.remove('scale-95', 'opacity-0');
+                        this.confirmModalContent.classList.add('scale-100', 'opacity-100');
+                    }, 10);
+                } catch (error) {
+                    console.error('获取源信息失败:', error);
+                    alert('操作失败: ' + error.message);
+                }
+            }
+
+            // 关闭确认删除模态框
+            closeConfirmModal() {
+                this.confirmModalContent.classList.remove('scale-100', 'opacity-100');
+                this.confirmModalContent.classList.add('scale-95', 'opacity-0');
+                
+                setTimeout(() => {
+                    this.confirmModal.classList.add('hidden');
+                }, 300);
+            }
+
+            // 处理删除源
+            async handleDeleteSource() {
+                if (!this.currentSourceId) return;
+                
+                try {
+                    await this.api.deleteSource(this.currentSourceId);
+                    this.currentSourceId = null;
+                    
+                    // 关闭模态框并更新UI
+                    this.closeConfirmModal();
+                    this.renderSourcesList();
+                    
+                    // 显示空状态
+                    this.feedContent.classList.add('hidden');
+                    this.loadingState.classList.add('hidden');
+                    this.errorState.classList.add('hidden');
+                    this.emptyState.classList.remove('hidden');
+                } catch (error) {
+                    console.error('删除源失败:', error);
+                    alert('删除失败: ' + error.message);
+                    this.closeConfirmModal();
+                }
+            }
+
+            // 格式化日期
+            formatDate(dateString) {
+                const date = new Date(dateString);
+                if (isNaN(date.getTime())) return '未知时间';
+                
+                return new Intl.DateTimeFormat('zh-CN', {
+                    year: 'numeric',
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                }).format(date);
+            }
+
+            // 去除HTML标签
+            stripHtml(html) {
+                const temp = document.createElement('div');
+                temp.innerHTML = html;
+                return temp.textContent || temp.innerText || '';
+            }
+        }
+
+        // 初始化应用
+        document.addEventListener('DOMContentLoaded', () => {
+            new RSSClient();
+        });
+    </script>
+</body>
+</html>
